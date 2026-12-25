@@ -33,7 +33,7 @@ const FOTOS={aprobado:'precuidados.jpg',precio:'promos.jpg'};
 /* Mismas preguntas que m_salud, para cargar las respuestas */
 const SALUD={emb:'Embarazo o lactancia',enf:'Enfermedad o condición médica',inf:'Enfermedad infectocontagiosa',ale:'Alergias',piel:'Afección en la piel de la zona',der:'Tratamiento dermatológico',med:'Medicación habitual',anti:'Anticoagulantes',reac:'Mala reacción a un tatuaje o piercing',quel:'Queloides o cicatrices hipertróficas'};
 const nT=()=>S.aj.nomT||'la tatuadora', nA=()=>S.aj.nomA||'tu asistente';
-const S={rol:'tatuadora',real:null,modo:'carga',tab:'hoy',filtro:'todas',q:'',sol:[],dec:{},msg:[],bloq:{},lect:{},aj:{...AJ0},ancla:hoy(),dia:hoy(),vcal:'mes',ocultos:{realizado:0},sel:null,edit:null,turnos:[],refs:[],resp:null,sucio:{},listo:{},yo:null,per:{},usu:[],urls:{},esp:[],ped:[],ex:null,mesP:hoy().slice(0,7),desde:Date.now()};
+const S={rol:'tatuadora',real:null,modo:'carga',tab:'hoy',filtro:'todas',q:'',sol:[],dec:{},msg:[],bloq:{},lect:{},aj:{...AJ0},ancla:hoy(),dia:hoy(),vcal:'mes',ocultos:{realizado:0},sel:null,edit:null,turnos:[],refs:[],resp:null,sucio:{},listo:{},yo:null,per:{},usu:[],urls:{},esp:[],ped:[],priv:{},ex:null,mesP:hoy().slice(0,7),desde:Date.now()};
 let B=null,ASSETS=null;
 
 /* ---------- Dibujos de ejemplo ---------- */
@@ -75,7 +75,7 @@ function local(){
 }
 /* Base de datos: cada tabla guarda {id, data}. Los permisos los decide la base (base.sql), no esta página. */
 function nube(sb){
-  const subs={},turno={},falla=e=>{throw{code:e.code==='42501'?'permission_denied':e.code,message:e.message}},T=['perfiles','solicitudes','decisiones','mensajes','bloqueos','ajustes','lecturas','espera','pedidos'];
+  const subs={},turno={},falla=e=>{throw{code:e.code==='42501'?'permission_denied':e.code,message:e.message}},T=['perfiles','solicitudes','decisiones','mensajes','bloqueos','ajustes','lecturas','espera','pedidos','personales'];
   async function trae(c){const s=subs[c];if(!s)return;const n=turno[c]=(turno[c]||0)+1,o=[];
     try{if(c==='perfiles'){const{data,error}=await sb.from(c).select('*').order('creado');if(error)falla(error);o.push(...data)}
       else if(c==='mensajes'){const{data,error}=await sb.from(c).select('id,data').order('modificado',{ascending:false}).limit(500);if(error)falla(error);o.push(...data.map(x=>({id:x.id,...x.data})))}
@@ -95,7 +95,7 @@ const nid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function toast(t){const e=$('#toast');e.textContent=t;try{e.hidePopover();e.showPopover()}catch{}clearTimeout(toast.t);toast.t=setTimeout(()=>{try{e.hidePopover()}catch{}},3600)}
 async function graba(p,ok){try{await p;if(ok)toast(ok);return true}catch(e){toast(e?.code==='quota_exceeded'?'El espacio está lleno. Eliminá solicitudes viejas.':['permission_denied','invalid_argument','not_granted'].includes(e?.code)?'Tu usuario no tiene permiso para guardar esto.':'No se pudo guardar. Revisá la conexión y probá de nuevo.');return false}}
 /* Se guarda solo el id de quien hizo cada cosa; el nombre se busca al mostrar */
-const firma=()=>S.yo?.id?{por:S.yo.id}:{}, rolT=r=>r==='tatuadora'?'Tatuadora':'Asistente', nombre=m=>S.per[m.por]?.name||(m.de==='tatuadora'?nT():nA()), mio=m=>S.yo?.id&&m.por?m.por===S.yo.id:m.de===S.rol;
+const firma=()=>S.yo?.id?{por:S.yo.id}:{}, rolT=r=>({tatuadora:'Tatuadora',moderador:'Moderador'})[r]||'Asistente', nombre=m=>S.per[m.por]?.name||(m.de==='tatuadora'?nT():nA()), mio=m=>S.yo?.id&&m.por?m.por===S.yo.id:m.de===S.rol;
 const nota=(texto,solicitudId,de=S.rol,aviso='')=>B.set('mensajes',nid(),{de,...firma(),texto,solicitudId:solicitudId||'',auto:true,...(aviso?{aviso}:{}),ts:Date.now()}).catch(()=>{});
 function avisaAca(){const n=S.msg.filter(m=>m.ts>S.desde&&m.de!==S.rol&&(m.aviso||!m.auto)).sort((a,b)=>b.ts-a.ts)[0];if(!n)return;S.desde=n.ts;if(S.rol!==(S.real||S.rol)||document.body.classList.contains('afuera')||(!n.auto&&S.tab==='chat'))return;toast(n.aviso||`${nombre(n)}: ${n.texto.slice(0,80)}`)}
 
@@ -108,11 +108,15 @@ const turnosDe=s=>firme(s)?[firme(s).turno]:(s.turnos||[]), durDe=s=>+(firme(s)?
 const saldoDe=s=>precioDe(s)-(+s.senaPaga?.monto||0), porId=id=>S.sol.find(s=>s.id===id), tsTurno=t=>{const d=fe(t.fecha);d.setMinutes(min(t.hora));return+d};
 const rango=(h,dur)=>`${h} a ${hm(min(h)+dur*60)}`;
 function eventos(fecha){const o=[];for(const s of S.sol){const e=estado(s);if(e==='rechazado'||e==='cancelado')continue;for(const t of turnosDe(s))if(t.fecha===fecha)o.push({s,e,t,a:min(t.hora),z:min(t.hora)+durDe(s)*60})}return o.sort((x,y)=>x.a-y.a)}
+/* Cosas que la tatuadora carga en su calendario. Se guardan con los días bloqueados; si son privadas, el título va aparte y la asistente no lo recibe. */
+const propios=f=>Object.values(S.bloq).filter(b=>b.ev&&b.fecha===f).map(p=>({p,e:'personal',t:{fecha:f,hora:p.hora},a:min(p.hora),z:min(p.hasta),n:p.titulo||(S.rol==='tatuadora'&&S.priv[p.id]?.titulo)||'Ocupada'}));
+const agenda=f=>[...eventos(f),...propios(f)].sort((x,y)=>x.a-y.a);
 function problemas(t,dur,ex){
   const o=[],a=min(t.hora),z=a+dur*60,b=S.bloq[t.fecha];
   if(tsTurno(t)<Date.now())o.push('ya pasó');if(b)o.push('día bloqueado: '+b.motivo);else if(!S.aj.dias.includes(fe(t.fecha).getDay()))o.push('no es un día de trabajo');
   if(a<min(S.aj.desde)||z>min(S.aj.hasta))o.push('fuera del horario del estudio');
   for(const v of eventos(t.fecha))if(v.s.id!==ex){const f=!!firme(v.s);if(a<v.z&&v.a<z)o.push((f?'se superpone con ':'también propuesto a ')+v.s.cliente);else if(f&&a<v.z+ +S.aj.pausa&&v.a<z+ +S.aj.pausa)o.push('sin pausa suficiente con '+v.s.cliente)}
+  for(const v of propios(t.fecha))if(a<v.z&&v.a<z)o.push('se superpone con '+(v.n==='Ocupada'?'un horario ocupado':v.n));
   return o}
 function huecos(dur,n,ex){
   const o=[];for(let i=0;i<60&&o.length<n;i++){const f=mas(hoy(),i);let del=0;for(let m=min(S.aj.desde);m+dur*60<=min(S.aj.hasta)&&del<2&&o.length<n;m+=30){const t={fecha:f,hora:hm(m)};if(!problemas(t,dur,ex).length){o.push(t);del++;m+=Math.max(dur*60,120)-30}}}return o}
@@ -181,7 +185,7 @@ function vHoy(){
   const dn=f=>f===hoy()?'Hoy':f===mas(hoy(),1)?'Mañana':may(corta(f)),h=ag[0];
   const b=h?`<button class="hero ${h.e}" data-a="ver" data-id="${esc(h.s.id)}"><span>Próximo turno</span><b class="num">${dn(h.t.fecha)}, ${h.t.hora}</b><strong>${esc(h.s.cliente)}</strong><span>${esc(h.s.zona)}. ${h.e==='aprobado'?(h.s.retoque?'Retoque, falta que confirme':'Falta la seña'):h.s.retoque?'Retoque confirmado':'Confirmado'}</span></button><div class="otros">${ag.slice(1,4).map(v=>`<button class="tur ${v.e}" style="grid-template-columns:minmax(0,1fr)" data-a="ver" data-id="${esc(v.s.id)}"><b class="num">${dn(v.t.fecha)}, ${v.t.hora}</b><span style="grid-column:1">${esc(v.s.cliente)}</span></button>`).join('')}</div>`:'';
   pinta('#hoy',`<div class="hoy"><div class="pa">${a||'<div class="pan vacio"><b>Estás al día</b>No hay nada pendiente.</div>'}</div><div class="pb">${b||'<div class="pan mut">No hay turnos próximos.</div>'}</div></div>${S.sol.some(s=>s.ejemplo)?`<p class="pieh">Los clientes de ejemplo son para probar. ${S.real==='tatuadora'&&S.rol===S.real?'<button class="lnk" data-a="borrarEj">Borrarlos y empezar</button>':''}</p>`:''}`)}
-const turno=v=>`<button class="tur ${v.e}" data-a="ver" data-id="${esc(v.s.id)}"><b class="num">${v.t.hora}</b><b>${esc(v.s.cliente)}</b><span>${v.s.retoque?'Retoque. ':''}${EST[v.e]}</span></button>`;
+const turno=v=>v.p?(x=>S.rol==='tatuadora'?`<button class="tur personal" data-a="evento" data-id="${esc(v.p.id)}">${x}</button>`:`<div class="tur personal">${x}</div>`)(`<b class="num">${v.t.hora}</b><b>${esc(v.n)}</b><span>Hasta las ${v.p.hasta}${S.rol==='tatuadora'&&!v.p.titulo?`. ${esc(nA())} no ve qué es`:''}</span>`):`<button class="tur ${v.e}" data-a="ver" data-id="${esc(v.s.id)}"><b class="num">${v.t.hora}</b><b>${esc(v.s.cliente)}</b><span>${v.s.retoque?'Retoque. ':''}${EST[v.e]}</span></button>`;
 function vPlata(){const mm=S.mesP,d=fe(mm+'-01'),en=t=>t&&ymd(new Date(t)).slice(0,7)===mm,sum=(l,f)=>l.reduce((q,s)=>q+f(s),0),F=(t,n,x='')=>`<div><dt>${t}${x?`<small class="mut" style="display:block">${x}</small>`:''}</dt><dd>${n}</dd></div>`;
   const tu=S.sol.filter(s=>firme(s)?.turno.fecha.startsWith(mm)&&!s.cancelado),ab=tu.filter(s=>['aprobado','confirmado'].includes(estado(s))),se=sum(S.sol.filter(s=>en(s.senaPaga?.ts)),s=>+s.senaPaga.monto||0),re=sum(S.sol.filter(s=>en(s.hecho?.ts)),s=>+s.hecho.cobrado||0),
   sp=tu.filter(s=>estado(s)==='aprobado'&&!s.retoque),co=S.sol.filter(s=>!s.retoque&&en(s.creado)),va=co.filter(s=>!s.cancelado&&(s.senaPaga||s.hecho)),n=(l,a,b)=>l.length===1?'1 '+a:`${l.length} ${b}`;
@@ -207,23 +211,23 @@ function vSol(){
   pinta('#lista',l.length||!q?`${q?'':`<div class="seg">${Object.entries(G).map(([k,t])=>`<button data-a="grupo" data-v="${k}" aria-pressed="${S.grupo===k}">${t}</button>`).join('')}</div>`}<div class="tab3 ${q?'todos':''}">${Object.entries(G).map(([k,t])=>`<section class="${S.grupo===k?'on':''}"><h3 class="${k}">${t}</h3>${de(k).map(s=>fila(s)).join('')||'<p class="mut nada">Nadie por ahora.</p>'}</section>`).join('')}</div>${!q&&S.esp.length?`<details id="l-esp" class="pan"><summary>Lista de espera (${S.esp.length})</summary><div>${[...S.esp].sort((a,b)=>a.ts-b.ts).map(w=>`<button class="fi" data-a="esperaVer" data-id="${esc(w.id)}"><span><b>${esc(w.cliente)}</b><small>${esc(diasW(w))}</small></span></button>`).join('')}</div></details>`:''}${fin.length?`<details id="l-fin" class="pan" ${q?'open':''}><summary>Terminados y cancelados (${fin.length})</summary><div>${fin.map(s=>fila(s,EST[estado(s)])).join('')}</div></details>`:''}`:'<div class="pan vacio"><b>No encontré a nadie con ese dato</b></div>')}
 
 /* ---------- Calendario ---------- */
-const bEv=(v,x='')=>`<button class="ev ${v.e}" ${x} data-a="ver" data-id="${esc(v.s.id)}" aria-label="${esc(v.s.cliente)}, ${v.t.hora}, ${EST[v.e]}">${v.t.hora} ${esc(primera(v.s))}</button>`;
+const bEv=(v,x='')=>v.p?(S.rol==='tatuadora'?`<button class="ev personal" ${x} data-a="evento" data-id="${esc(v.p.id)}" aria-label="${esc(v.n)}, ${v.t.hora}">${v.t.hora} ${esc(v.n)}</button>`:`<span class="ev personal" ${x}>${v.t.hora} ${esc(v.n)}</span>`):`<button class="ev ${v.e}" ${x} data-a="ver" data-id="${esc(v.s.id)}" aria-label="${esc(v.s.cliente)}, ${v.t.hora}, ${EST[v.e]}">${v.t.hora} ${esc(primera(v.s))}</button>`;
 function vCal(){
   $('#cal-v').textContent=S.vcal==='mes'?'Ver por semana':'Ver por mes';$('#cal-h').hidden=S.vcal==='mes'?S.ancla.slice(0,7)===hoy().slice(0,7):S.ancla===hoy();
   const an=fe(S.ancla),lun=d=>mas(d,-((fe(d).getDay()+6)%7)),cl=k=>`${k===hoy()?'esHoy ':''}${S.bloq[k]?'bl ':S.aj.dias.includes(fe(k).getDay())?'':'ce '}`;
   if(S.vcal==='mes'){
     $('#cal-t').textContent=may(an.toLocaleDateString('es-AR',{month:'long',year:'numeric'}));const ini=lun(S.ancla.slice(0,8)+'01');let h=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>`<div class="dow">${d}</div>`).join('');
-    for(let i=0;i<42;i++){const k=mas(ini,i);if(i>=35&&i%7===0&&k.slice(0,7)!==S.ancla.slice(0,7))break;const ev=eventos(k);
-      h+=`<div class="dia ${cl(k)}${k.slice(0,7)!==S.ancla.slice(0,7)?'fuera ':''}${k===S.dia?'sel':''}" data-a="dia" data-v="${k}"><button class="nd" aria-label="${larga(k)}, ${ev.length} turnos">${+k.slice(8)}</button>${S.bloq[k]?`<span class="mot">${esc(S.bloq[k].motivo)}</span>`:''}${ev.slice(0,2).map(v=>bEv(v)).join('')}${ev.length>2?`<span class="chico mut mas3">y ${ev.length-2} más</span>`:''}</div>`}
+    for(let i=0;i<42;i++){const k=mas(ini,i);if(i>=35&&i%7===0&&k.slice(0,7)!==S.ancla.slice(0,7))break;const ev=agenda(k);
+      h+=`<div class="dia ${cl(k)}${k.slice(0,7)!==S.ancla.slice(0,7)?'fuera ':''}${k===S.dia?'sel':''}" data-a="dia" data-v="${k}"><button class="nd" aria-label="${larga(k)}, ${ev.length} en agenda">${+k.slice(8)}</button>${S.bloq[k]?`<span class="mot">${esc(S.bloq[k].motivo)}</span>`:''}${ev.slice(0,2).map(v=>bEv(v)).join('')}${ev.length>2?`<span class="chico mut mas3">y ${ev.length-2} más</span>`:''}</div>`}
     pinta('#cal',`<div class="mes">${h}</div>`)
   }else{
-    const ini=lun(S.ancla),ds=[...Array(7)].map((_,i)=>mas(ini,i)),ev=ds.map(eventos),T=ev.flat();let a=Math.floor(Math.min(min(S.aj.desde),...T.map(v=>v.a))/60),z=Math.ceil(Math.max(min(S.aj.hasta),...T.map(v=>v.z))/60);const n=z-a;
+    const ini=lun(S.ancla),ds=[...Array(7)].map((_,i)=>mas(ini,i)),ev=ds.map(agenda),T=ev.flat();let a=Math.floor(Math.min(min(S.aj.desde),...T.map(v=>v.a))/60),z=Math.ceil(Math.max(min(S.aj.hasta),...T.map(v=>v.z))/60);const n=z-a;
     $('#cal-t').textContent=`${corta(ds[0]).split(', ').pop()} al ${corta(ds[6]).split(', ').pop()}`;
     pinta('#cal',`<div class="scroll"><div class="sem" style="--n:${n}"><span></span>${ds.map(k=>`<button class="hd ${k===hoy()?'esHoy':''}" data-a="dia" data-v="${k}">${DIAS[fe(k).getDay()]} ${+k.slice(8)}</button>`).join('')}<div class="horas num">${[...Array(n-1)].map((_,i)=>`<span style="top:${(i+1)/n*100}%">${a+i+1}:00</span>`).join('')}</div>${ds.map((k,i)=>{const fin=[];return`<div class="col ${cl(k)}">${S.bloq[k]?`<span class="mot">${esc(S.bloq[k].motivo)}</span>`:''}${ev[i].map(v=>{let c=fin.findIndex(x=>x<=v.a);if(c<0)c=fin.length;fin[c]=v.z;const N=ev[i].filter(w=>w.a<v.z&&v.a<w.z).length,W=Math.max(N,c+1);return bEv(v,`style="top:${(v.a/60-a)/n*100}%;height:${(v.z-v.a)/60/n*100}%;left:calc(${c*100/W}% + 2px);width:calc(${100/W}% - 4px)"`)}).join('')}</div>`}).join('')}</div></div>`);
     const x=$('#cal .scroll'),y=$('#cal .hd.esHoy');if(x&&y&&!x._y){x.scrollLeft=y.offsetLeft-x.offsetLeft-60;x._y=1}}
-  const k=S.dia,ev=eventos(k),b=S.bloq[k];
+  const k=S.dia,ev=agenda(k),b=S.bloq[k];
   pinta('#dia',`<h3>${may(larga(k))}</h3>${b?`<div class="it"><div>Bloqueado: ${esc(b.motivo)}</div>${S.rol==='tatuadora'?`<button class="lnk" data-a="desbloquear" data-v="${k}">Desbloquear</button>`:''}</div>`:''}${ev.map(turno).join('')||(b?'':'<p class="mut" style="padding:8px 0">No hay turnos.</p>')}
-  ${b||k<hoy()?'':S.rol==='asistente'?'<p style="margin-top:16px"><button class="btn" data-a="nuevaDia">Cargar consulta este día</button></p>':`<details id="bl-d"><summary>Bloquear este día</summary><div class="fila" style="align-items:end"><label class="c crece">Motivo<input id="b-mot" placeholder="Viaje, convención, personal"></label><label class="c">Hasta<input id="b-fin" type="date" min="${k}" value="${k}"></label><button class="btn p" data-a="bloquear">Bloquear</button></div></details>`}`)}
+  ${b||k<hoy()?'':S.rol==='asistente'?'<p style="margin-top:16px"><button class="btn" data-a="nuevaDia">Cargar consulta este día</button></p>':`<p style="margin-top:16px"><button class="btn" data-a="evento">Agregar un evento</button></p><details id="bl-d"><summary>Bloquear este día</summary><div class="fila" style="align-items:end"><label class="c crece">Motivo<input id="b-mot" placeholder="Viaje, convención, personal"></label><label class="c">Hasta<input id="b-fin" type="date" min="${k}" value="${k}"></label><button class="btn p" data-a="bloquear">Bloquear</button></div></details>`}`)}
 
 /* ---------- Guía ---------- */
 function vGuia(){
@@ -243,7 +247,7 @@ function vChat(){
   const re=S.msg.find(m=>m.id===S.resp),so=porId(S.sobre),x=re?`Respondés: “${re.texto}”`:so?`Sobre ${so.cliente}`:'';$('#resp').hidden=!x;$('#resp').innerHTML=x?`<span class="una">${esc(x)}</span><button type="button" class="lnk" data-a="noResp">Quitar</button>`:'';
   leido()}
 const sinLeer=()=>S.msg.filter(m=>m.de!==S.rol&&!m.auto&&m.ts>(S.lect[S.rol]?.ts||0)).length;
-function leido(){if(document.hidden||S.tab!=='chat'||!B||S.modo==='carga'||(S.real&&S.real!==S.rol)||!sinLeer())return;clearTimeout(leido.t);leido.t=setTimeout(()=>{if(sinLeer()){const ts=Date.now();S.lect[S.rol]={ts};B.set('lecturas',S.rol,{ts}).catch(()=>{});globos()}},1200)}
+function leido(){if(S.mod||document.hidden||S.tab!=='chat'||!B||S.modo==='carga'||(S.real&&S.real!==S.rol)||!sinLeer())return;clearTimeout(leido.t);leido.t=setTimeout(()=>{if(sinLeer()){const ts=Date.now();S.lect[S.rol]={ts};B.set('lecturas',S.rol,{ts}).catch(()=>{});globos()}},1200)}
 document.addEventListener('visibilitychange',leido);
 
 /* ---------- Detalle: una frase que dice qué pasa y un solo paso siguiente ---------- */
@@ -339,6 +343,10 @@ const manda=(txt,tel,otros='')=>`<textarea id="x-t" rows="6" aria-label="Mensaje
 function vExtra(){
   const x=S.ex;if(!x||!$('#extra').open)return;
   const caja=(t,sub,h)=>pinta('#extra',`<div class="dh"><div><h2>${t}</h2>${sub?`<p>${sub}</p>`:''}</div><button class="x" data-a="xCerrar" aria-label="Cerrar">✕</button></div><div class="db" style="gap:18px">${h}</div>`),op=(a,t,s)=>`<button class="fi" data-a="${a}"><span><b>${t}</b><small>${s}</small></span></button>`;
+  if(x.t==='evento'){const e=S.bloq[x.id],pr=e&&!e.titulo;if(x.id&&!e)return $('#extra').close();
+    return caja(e?'Editar':'Agregar al calendario','Ese horario queda ocupado y no se ofrece para tatuar.',`${campo('ti','¿Qué es?',e?(e.titulo||S.priv[e.id]?.titulo||''):'','maxlength="60" placeholder="Médico, gimnasio, un turno con Ana"')}<div class="campos">${campo('ef','Día',e?.fecha||S.dia,'type="date"')}${campo('eh','Desde',e?.hora||'','type="time"')}${campo('ez','Hasta',e?.hasta||'','type="time"')}</div>
+    <div><label class="k"><input type="checkbox" id="x-ev" ${e&&!pr?'checked':''}>Que ${esc(nA())} vea qué es</label><p class="mut chico" style="margin-top:6px">Si no lo marcás, ${esc(nA())} solo ve “Ocupada”.${S.usu.some(u=>u.rol==='moderador'&&u.activo)?' El moderador sí lo puede ver.':''}</p></div>
+    <div class="acc"><button class="btn p" data-a="eventoOk">Guardar</button>${e?`<button class="lnk no" data-a="eventoBorra" data-id="${esc(e.id)}">Borrar</button>`:''}</div>${e?'':'<p class="mut chico">¿Todo el día o varios días? Usá Bloquear este día, abajo en el calendario.</p>'}`)}
   if(x.t==='otras')return caja('Cargar otra cosa','',`<div>${op('retoque','Agendar un retoque','No hace falta que lo apruebe '+esc(nT()))}${op('esperaNueva','Anotar en lista de espera','Para cuando se libere un turno')}${op('link','Mandarle un formulario al cliente','Completa él sus datos y vos los revisás')}</div>`);
   if(x.t==='esperaNueva')return caja('Lista de espera','Cuando se cancele un turno, te aviso a quién ofrecérselo.',`<div class="campos">${campo('n','Nombre')}${campo('w','WhatsApp','','inputmode="tel" placeholder="+54 9 11 …"')}</div>${campo('i','¿Qué quiere hacerse?')}<fieldset><legend style="font:600 16px Figtree,sans-serif">¿Qué días puede? Si no marcás ninguno, cualquiera.</legend><div class="dsem">${[1,2,3,4,5,6,0].filter(d=>S.aj.dias.includes(d)).map(d=>`<label><input type="checkbox" id="x-d${d}">${DIAS[d]}</label>`).join('')}</div></fieldset><div><button class="btn p" data-a="esperaOk">Anotar</button></div>`);
   if(x.t==='esperaVer'){const w=S.esp.find(q=>q.id===x.id);if(!w)return $('#extra').close();return caja(esc(w.cliente),'En lista de espera desde el '+corta(ymd(new Date(w.ts))),`<div><p>${esc(w.idea||'Sin detalle')}</p><p class="mut">${esc(diasW(w))}</p><p class="mut num">${esc(w.contacto)}</p></div>${S.rol==='asistente'?`<div class="acc"><button class="btn p" data-a="esperaTurno" data-id="${esc(w.id)}">Cargar su consulta</button><button class="lnk no" data-a="esperaBorra" data-id="${esc(w.id)}">Sacar de la lista</button></div>`:''}`)}
@@ -356,6 +364,12 @@ function vExtra(){
 $('#extra').addEventListener('change',e=>{const i=e.target;if(i.dataset.w){S.ex.w=i.dataset.w;delete S.sucio['x-t'];i.blur();vExtra()}else if(i.id==='x-de'&&i.value){i.blur();S.ex.de=i.value;vExtra()}else if(i.id==='x-du'){i.blur();vExtra()}});
 const EXTRA={
   mesP:b=>{const d=fe(S.mesP+'-01');S.mesP=ymd(new Date(d.getFullYear(),d.getMonth()+ +b.dataset.v,1)).slice(0,7);vPlata()},
+  evento:(b,id)=>abreX({t:'evento',id}),
+  async eventoOk(){const x=S.ex,ti=val('#x-ti'),f=val('#x-ef'),h=val('#x-eh'),z=val('#x-ez'),ve=$('#x-ev').checked;if(!ti||!f||!h||!z)return toast('Completá qué es, el día y el horario.');if(min(z)<=min(h))return toast('La hora de fin tiene que ser después del comienzo.');
+    const id=x.id||'e-'+nid(),c=eventos(f).filter(v=>firme(v.s)&&v.e!=='realizado'&&min(h)<v.z&&v.a<min(z));
+    if(!ve&&!await graba(B.set('personales',id,{titulo:ti})))return;if(!await graba(B.set('bloqueos',id,{ev:true,fecha:f,hora:h,hasta:z,...(ve?{titulo:ti}:{})})))return;if(ve&&S.priv[id])await graba(B.del('personales',id));
+    $('#extra').close();S.dia=S.ancla=f;vCal();toast(c.length?`Guardado. Atención: se superpone con el turno de ${c[0].s.cliente}.`:'Guardado en tu calendario')},
+  async eventoBorra(b,id){if(!seguro(b))return;if(await graba(B.del('bloqueos',id),'Borrado')){if(S.priv[id])await graba(B.del('personales',id));$('#extra').close()}},
   otras:()=>abreX({t:'otras'}),xCerrar:()=>$('#extra').close(),esperaNueva:()=>abreX({t:'esperaNueva'}),esperaVer:(b,id)=>abreX({t:'esperaVer',id}),libre:(b,id)=>abreX({t:'libre',id}),link:(b,id)=>abreX({t:'link',id}),
   xCopiar:async()=>{const t=$('#x-t');try{await navigator.clipboard.writeText(t.value);toast('Texto copiado')}catch{t.focus();t.select();toast('Seleccioné el texto: copialo con el menú o el teclado.')}},
   xWa:b=>window.open(`https://wa.me/${b.dataset.v}?text=${encodeURIComponent(val('#x-t'))}`,'_blank','noopener'),
@@ -441,7 +455,7 @@ async function decision(id,v){
     const c=problemas(t,du,id).filter(x=>x.startsWith('se superpone')||x==='ya pasó');if(c.length)return toast('No se puede aprobar: '+c.join('; ')+'.');
     d={...d,precio:+val('#d-p')||0,sena:+val('#d-s')||0,duracion:du,turno:{...t}};txt=`Aprobé el turno: ${corta(t.fecha)}, ${t.hora}. ${plata(d.precio)}, seña ${plata(d.sena)}.`}
   else txt=v==='cambios'?'Pedí cambios.':'Rechacé la consulta.';
-  if(!await graba(B.set('decisiones',id,d),{aprobado:'Turno aprobado',cambios:'Se lo mandé a '+nA(),rechazado:'Consulta rechazada'}[v]))return;nota(txt+(n?'\n'+n:''),id,'tatuadora',`${nT()} ${{aprobado:'aprobó el turno de',cambios:'pidió un cambio para',rechazado:'no toma la consulta de'}[v]} ${primera(s)}`);
+  if(!await graba(B.set('decisiones',id,d),{aprobado:'Turno aprobado',cambios:'Se lo mandé a '+nA(),rechazado:'Consulta rechazada'}[v]))return;nota(txt+(n?'\n'+n:''),id,'tatuadora',`${S.mod?S.yo.name:nT()} ${{aprobado:'aprobó el turno de',cambios:'pidió un cambio para',rechazado:'no toma la consulta de'}[v]} ${primera(s)}`);
   S.dec[id]=d;const q=pendientes().find(x=>x.id!==id);if(q)abrir(q.id);else $('#hoja').close()}
 function seguro(b,t){if(b.dataset.si)return true;const o=b.textContent;b.dataset.si=1;b.textContent=t||'Tocá de nuevo para confirmar';setTimeout(()=>{if(b.isConnected){delete b.dataset.si;b.textContent=o}},3500)}
 const actua=async(id,p,ok,t,av)=>{if(await graba(B.upd('solicitudes',id,{...p,act:Date.now()}),ok)){limpia();if(t)nota(t,id,S.rol,av);vHoja();return true}};
@@ -491,7 +505,7 @@ function tab(t){S.tab=t;for(const v of['hoy','sol','cal','guia','chat','plata','
 addEventListener('resize',()=>alto());
 function globos(){const n=(S.rol==='tatuadora'?pendientes().length+paraVer().length+porFirmar().length:llegaron().length+libres().length+tareas().filter(x=>x.b[0]!=='¿').length)+preguntas(S.rol).length,c=sinLeer();$('#n-hoy span').innerHTML='Hoy'+(n?`<i>${n}</i>`:'');const esp=S.yo?.duena?S.usu.filter(u=>!u.activo&&u.verificado).length:0;$('#menu summary').textContent='Menú'+(esp?` (${esp})`:'');$('#n-usu').textContent='Usuarios'+(esp?` (${esp})`:'');if(APP)(n+c?navigator.setAppBadge?.(n+c):navigator.clearAppBadge?.())?.catch(()=>{});$('#n-chat span').innerHTML='Chat'+(c?`<i>${c}</i>`:'');document.title=(n+c?`(${n+c}) `:'')+'Sunset Tattoo'}
 function barra(){
-  const otro=S.real==='tatuadora'&&S.rol==='asistente',el=$('#modo'),ej=S.sol.some(s=>s.ejemplo),t={carga:'Conectando con los datos del estudio…',demo:'',error:'No se pudo conectar con los datos compartidos. Revisá la conexión y recargá la página.',lento:'La conexión está tardando. Lo que ves puede estar desactualizado.',db:otro?`Estás viendo el panel de ${esc(nA())}.`:''}[S.modo];$('#yo').innerHTML=ficha(S.yo,S.real?rolT(S.real):'Demo');$('#quien').textContent=S.yo?.name||(S.real?rolT(S.real):'');
+  const otro=S.real==='tatuadora'&&S.rol==='asistente',el=$('#modo'),ej=S.sol.some(s=>s.ejemplo),t={carga:'Conectando con los datos del estudio…',demo:'',error:'No se pudo conectar con los datos compartidos. Revisá la conexión y recargá la página.',lento:'La conexión está tardando. Lo que ves puede estar desactualizado.',db:otro?`Estás viendo el panel de ${esc(nA())}.`:''}[S.modo];$('#yo').innerHTML=ficha(S.yo,S.mod?'Moderador':S.real?rolT(S.real):'Demo');$('#quien').textContent=S.yo?.name||(S.real?rolT(S.real):'');
   const h=t?`<span>${t}</span>${S.modo==='db'&&otro?'<button class="lnk" data-a="volverMio">Volver al mío</button>':''}`:'';if(el._h!==h){el.innerHTML=h;el._h=h}el.hidden=!h;alto();
   $('#rol').hidden=!(S.modo==='demo'||S.real==='tatuadora');$('#rol-s').value=S.rol;$('#n-clave').hidden=!S.real;$('#n-bio').hidden=!S.real||!BIO.hay;$('#n-bio').textContent=BIO.activa()?`Dejar de usar ${BIO.t}`:`Entrar con ${BIO.t}`;$('#n-avi').hidden=!S.real||!AVI.hay;$('#n-avi').textContent=AVI.activo()?'Dejar de recibir avisos':'Activar avisos';$('#n-plata').hidden=S.rol!=='tatuadora';for(const b of document.querySelectorAll('.solo-as'))b.hidden=S.rol!=='asistente'}
 function alto(){document.documentElement.style.setProperty('--alto',document.querySelector('.bar').offsetHeight+$('#modo').offsetHeight+'px')}
@@ -502,7 +516,7 @@ setInterval(()=>{if(S.modo!=='carga')todo()},6e4);
 function conecta(modo){
   const lento=setTimeout(()=>{if(S.modo==='carga'){S.modo='lento';todo()}},1e4),recibe=(c,f)=>B.sub(c,(r,m)=>{f(r);S.listo[c]=1;if(S.listo.solicitudes&&S.listo.decisiones&&(!m||!m.fromCache)){clearTimeout(lento);S.modo=modo}pronto()},()=>{clearTimeout(lento);S.modo='error';pronto()});
   const obj=r=>Object.fromEntries(r.map(x=>[x.id,x]));
-  if(S.real)recibe('perfiles',r=>{S.usu=r;S.per=Object.fromEntries(r.map(u=>[u.id,{name:u.nombre}]));const yo=r.find(u=>u.id===S.yo.id);if(!yo?.activo){puerta('espera');for(const d of document.querySelectorAll('dialog[open]'))d.close()}});recibe('solicitudes',r=>S.sol=r);recibe('decisiones',r=>S.dec=obj(r));recibe('mensajes',r=>S.msg=r);recibe('bloqueos',r=>S.bloq=obj(r));recibe('espera',r=>S.esp=r);recibe('pedidos',r=>S.ped=r);recibe('lecturas',r=>S.lect=obj(r));recibe('ajustes',r=>{const x=r.find(a=>a.id==='estudio');S.hayAj=!!x;S.aj={...AJ0,...x}})}
+  if(S.real)recibe('perfiles',r=>{S.usu=r;S.per=Object.fromEntries(r.map(u=>[u.id,{name:u.nombre}]));const yo=r.find(u=>u.id===S.yo.id);if(!yo?.activo){puerta('espera');for(const d of document.querySelectorAll('dialog[open]'))d.close()}});recibe('solicitudes',r=>S.sol=r);recibe('decisiones',r=>S.dec=obj(r));recibe('mensajes',r=>S.msg=r);recibe('bloqueos',r=>S.bloq=obj(r));recibe('personales',r=>S.priv=obj(r));recibe('espera',r=>S.esp=r);recibe('pedidos',r=>S.ped=r);recibe('lecturas',r=>S.lect=obj(r));recibe('ajustes',r=>{const x=r.find(a=>a.id==='estudio');S.hayAj=!!x;S.aj={...AJ0,...x}})}
 /* ---------- Paneles de ingreso: los mismos en la página instalada y en Claude ---------- */
 /* El sol se completa mientras el teléfono reconoce la cara */
 const SOL='<div class="rec" aria-hidden="true"><svg viewBox="0 0 120 120"><defs><linearGradient id="gs" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e58a4c"/><stop offset="1" stop-color="#8a2f52"/></linearGradient><clipPath id="cs"><circle cx="60" cy="60" r="38"/></clipPath></defs><circle class="ra" cx="60" cy="60" r="54"/><g clip-path="url(#cs)"><rect class="so" x="20" y="20" width="80" height="80" fill="url(#gs)"/><path d="M20 66h80M20 74h80M20 83h80M20 92h80" stroke="#161616" stroke-width="3"/></g><path class="ok" d="M44 61l11 11 22-24"/></svg></div>';
@@ -553,7 +567,7 @@ const AVI={hay:'serviceWorker'in navigator&&'PushManager'in window&&'Notificatio
   manda:x=>{SB.functions.invoke('avisar',{body:x}).catch(()=>{})}};
 /* Después de entrar: una sola vez, ofrece los avisos */
 function sigue(){if(AVI.hay&&!AVI.activo()&&!guarda.get('sunset-avisos-no')&&!entrar.ya)return puerta('avisos');entrar('db')}
-const PUERTA={entrar:b=>entrar(b.dataset.v),puerta:b=>puerta(b.dataset.v),verClave,otroCodigo,activar:b=>BIO.activar(b),abrirBio:b=>BIO.entrar(b),ahoraNo:()=>{guarda.set('stencil-bio-no','1');sigue()},avisosNo:()=>{guarda.set('sunset-avisos-no','1');entrar('db')},async avisosSi(b){b.disabled=true;await AVI.activar();guarda.set('sunset-avisos-no','1');entrar('db')}};Object.assign(A,PUERTA);
+const PUERTA={tour:()=>TOUR.abre(),tourSi:()=>TOUR.sigue(),tourNo:()=>$('#tour').close(),entrar:b=>entrar(b.dataset.v),puerta:b=>puerta(b.dataset.v),verClave,otroCodigo,activar:b=>BIO.activar(b),abrirBio:b=>BIO.entrar(b),ahoraNo:()=>{guarda.set('stencil-bio-no','1');sigue()},avisosNo:()=>{guarda.set('sunset-avisos-no','1');entrar('db')},async avisosSi(b){b.disabled=true;await AVI.activar();guarda.set('sunset-avisos-no','1');entrar('db')}};Object.assign(A,PUERTA);
 let SB=null;const LINK=location.origin+location.pathname;
 const ERR={invalid_credentials:'El mail o la contraseña no coinciden.',user_already_exists:'Ya hay una cuenta con ese mail. Probá entrar.',email_exists:'Ya hay una cuenta con ese mail. Probá entrar.',weak_password:'Elegí una contraseña más larga, de 10 caracteres o más.',same_password:'Tiene que ser distinta de la anterior.',otp_expired:'El código no es correcto o ya venció. Pedí otro.',email_address_not_authorized:'El correo del estudio no está configurado (paso 3 del LEEME).',email_address_invalid:'Ese mail no es válido.',signup_disabled:'La creación de cuentas está desactivada.',over_request_rate_limit:'Demasiados intentos. Esperá unos minutos.',over_email_send_rate_limit:'Esperá un minuto antes de pedir otro código.'};
 const MU=false;
@@ -584,13 +598,29 @@ $('#pu').addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   catch(y){er.textContent=ERR[y?.code]||'No se pudo. Revisá la conexión y probá de nuevo.';er.hidden=false}b.disabled=false});
 function entrar(v){
   if(v!=='db')S.rol=v;cortina();document.body.classList.remove('afuera');$('#puerta').hidden=true;
-  if(!entrar.ya){entrar.ya=1;B=v==='db'?nube(SB):local();conecta(v==='db'?'db':'demo');if(v==='db')AVI.repasa()}
+  if(!entrar.ya){entrar.ya=1;B=v==='db'?nube(SB):local();conecta(v==='db'?'db':'demo');if(v==='db'){AVI.repasa();if(!new URLSearchParams(location.search).get('ver'))TOUR.quizas()}}
   S.desde=Date.now();vChat.ya=0;barra();alto();tab('hoy');todo();const q=new URLSearchParams(location.search).get('ver');if(q){history.replaceState(null,'',LINK);let n=0;const t=setInterval(()=>{if(porId(q))abrir(q);if(porId(q)||++n>20)clearInterval(t)},300)}}
+/* Recorrido inicial: aparece una vez por persona en cada equipo; se repite desde el Menú */
+const TOUR={i:0,pasos(){const as=S.rol==='asistente',o=esc(as?nT():nA());return[
+  [null,`Hola, ${esc(S.yo?.name||(as?nA():nT()))}`,'Te muestro la app en un minuto.','hoy'],
+  ...(as?[['#v-hoy [data-a=nueva]','Nueva consulta','Cuando alguien te escribe por WhatsApp, cargalo acá. Después lo revisa '+o+'.','hoy']]:[]),
+  ['#n-hoy','Hoy',as?'Es tu lista de cosas para hacer. Tocá una y seguí el paso que te muestra. Los mensajes de WhatsApp ya vienen escritos.':'Acá está lo que tenés que revisar y tu próximo turno. Tocá una consulta para aprobarla, pedir un cambio o decir que no.','hoy'],
+  ['#n-cal','Calendario','<span class="es confirmado">Violeta: confirmado</span><br><span class="es aprobado">Verde: asignado, falta confirmar</span><br><span class="es personal">Beige: algo personal</span><br>'+(as?'Tocá un día para ver los turnos.':'Tocá un día para agregar algo tuyo o bloquearlo.'),'cal'],
+  ['#n-sol','Clientes','Todas las personas, con sus fotos, precios y mensajes. Podés buscar por nombre o teléfono.','sol'],
+  ['#n-chat','Chat',S.mod?'Lo que se escriben la tatuadora y la asistente. Si escribís, lo ven las dos.':`Para hablar con ${o} sin mezclarlo con WhatsApp.`,'chat'],
+  ['#menu summary','Menú',(as?'Precios, respuestas para copiar y avisos al celular.':'Lo que cobraste en el mes, tus precios y reglas, los usuarios y los avisos al celular.')+' Desde acá podés volver a ver este recorrido.','hoy']]},
+  abre(){$('#menu').open=false;this.i=0;$('#tour').showModal();this.pinta()},
+  pinta(){const l=this.pasos(),[q,t,x,v]=l[this.i],fin=this.i===l.length-1;if(S.tab!==v)tab(v);const d=$('#tour'),r=q&&$(q)?.getBoundingClientRect(),H=innerHeight,ab=r&&r.top>H/2;
+    d.innerHTML=`<div class="foco" style="${r?.width?`left:${r.left-6}px;top:${r.top-6}px;width:${r.width+12}px;height:${r.height+12}px`:'left:50%;top:50%;width:0;height:0'}"></div><div class="globo" style="${!r?.width?'top:50%;translate:0 -50%':ab?`bottom:${H-r.top+22}px`:`top:${r.bottom+22}px`}${r?.width?`;margin:0;right:auto;left:${Math.max(16,Math.min(r.left+r.width/2-180,innerWidth-376))}px`:''}"><p class="mut chico">${this.i?`${this.i} de ${l.length-1}`:''}</p><h2>${t}</h2><p>${x}</p><div class="fila"><button class="btn p" data-a="tourSi" autofocus>${fin?'Empezar':this.i?'Siguiente':'Ver recorrido'}</button>${fin?'':'<button class="lnk" data-a="tourNo">Saltar</button>'}</div></div>`;d.querySelector('.btn').focus()},
+  sigue(){if(++this.i>=this.pasos().length)$('#tour').close();else this.pinta()},
+  clave:()=>'stencil-tour-'+(S.yo?.id||''),
+  quizas(){let n=0;const t=setInterval(()=>{if(++n>40||guarda.get(this.clave()))return clearInterval(t);if(S.modo!=='db'||n<5||document.body.classList.contains('afuera')||document.querySelector('dialog[open]'))return;clearInterval(t);this.abre()},400)}};
+$('#tour').addEventListener('close',()=>{guarda.set(TOUR.clave(),'1');$('#tour').innerHTML='';tab('hoy')});addEventListener('resize',()=>{if($('#tour').open)TOUR.pinta()});
 async function sesion(){
   const{data:{session}}=await SB.auth.getSession();if(!session)return puerta('entrar');
   const{data,error}=await SB.from('perfiles').select('*').eq('id',session.user.id).maybeSingle();
   if(error||!data){puerta.msg=error?'No se pudo leer la base de datos. Revisá la conexión, y que hayas corrido 1-base.sql (paso 2 del LEEME).':'Tu cuenta se creó antes de preparar la base. Borrala en Supabase, corré 1-base.sql y volvé a crearla.';return puerta('aviso')}
-  S.yo={id:data.id,name:data.nombre,duena:data.duena};guarda.set('stencil-mail',session.user.email);S.real=S.rol=data.rol;if(!data.activo)return puerta('espera');
+  S.mod=data.rol==='moderador';S.yo={id:data.id,name:data.nombre,duena:data.duena||S.mod};guarda.set('stencil-mail',session.user.email);S.real=S.rol=S.mod?'tatuadora':data.rol;if(!data.activo)return puerta('espera');
   ASSETS=fotos(SB);if(BIO.activa()&&!BIO.abierta())return BIO.bloquear();if(BIO.hay&&!BIO.activa()&&!guarda.get('stencil-bio-no')&&!entrar.ya)return puerta('ofrece');sigue()}
 async function otroCodigo(b){b.disabled=true;setTimeout(()=>b.disabled=false,60000);const{error}=await(b.dataset.v?SB.auth.resetPasswordForEmail(puerta.mail,{redirectTo:LINK}):SB.auth.resend({type:'signup',email:puerta.mail}));toast(error?ERR[error.code]||'No se pudo mandar. Probá de nuevo.':'Te mandamos otro código')}
 function verClave(b){const i=$('#p-clave'),v=i.type==='password';i.type=v?'text':'password';b.textContent=v?'Ocultar':'Ver'}
